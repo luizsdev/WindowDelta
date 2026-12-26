@@ -1,0 +1,40 @@
+namespace vision
+
+priv fn bits(a: simd<u8,16>, b: simd<u8,16>, threshold: u8) -> u32 {
+    let d = std.simd.u8x16.max(std.simd.u8x16.sat_sub(a,b),std.simd.u8x16.sat_sub(b,a))
+    std.simd.boolx16.bitmask(std.simd.u8x16.in_range(d,threshold,255))
+}
+
+// Each entry packs a linear pixel offset and a 16-bit change mask.
+// Zero denotes failure, otherwise return the number of entries plus one.
+@export("vision_diff")
+pub fn vision_diff(a:[u8], b:[u8], w:u64, threshold:u8, mut out:[u64]) -> u64 {
+    if w == 0 || a.len() != b.len() || a.len()%w != 0 || threshold == 0 { return 0 }
+    let count:u64 = 0
+    for y in 0..(a.len()/w) {
+        let start = y*w
+        for k in 0..(w/16) {
+            let i = start+k*16
+            let mask = bits(std.simd.u8x16.load(a,i),std.simd.u8x16.load(b,i),threshold)
+            if mask == 0 { continue }
+            if count >= out.len() { return 0 }
+            out[count] = (i << 16) | mask.to_u64()
+            count += 1
+        }
+        if w%16 != 0 {
+            let i = start+w-w%16
+            let mask = bits(std.simd.u8x16.load_tail(a,i,0),std.simd.u8x16.load_tail(b,i,0),threshold) & ((1 << (w%16).to_u32()) - 1)
+            if mask != 0 {
+                if count >= out.len() { return 0 }
+                out[count] = (i << 16) | mask.to_u64()
+                count += 1
+            }
+        }
+    }
+    count+1
+}
+
+test "inclusive threshold" {
+    assert bits(std.simd.u8x16.splat(15),std.simd.u8x16.splat(55),40) == 65535
+    assert bits(std.simd.u8x16.splat(54),std.simd.u8x16.splat(15),40) == 0
+}
