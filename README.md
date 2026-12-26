@@ -5,17 +5,34 @@ Find what changed in one macOS window after a UI action. WindowDelta returns pix
 Use it to test a Save button, locate an updated counter, or choose a smaller crop for a vision model. The caller performs the action. WindowDelta never clicks, types, or retries it.
 
 **Experimental · Apple Silicon · macOS 15+**
-Built locally with Swift 6.4 and [Blood 0.0.23](https://github.com/anomalyco/blood/releases/tag/v0.0.23). The build script produces a Swift module, a dynamic library with the Blood kernel linked in, and a CLI. There is no Swift Package Manager distribution yet.
+Swift 6.0 or later. **No Blood installation required.** Swift Package Manager builds the Swift sources and links the bundled static Apple Silicon kernel. Intel Macs and iOS are unsupported.
+
+## Install with Swift Package Manager
+
+In Xcode, choose **File → Add Package Dependencies**, enter `https://github.com/luizsdev/WindowDelta.git`, select version **0.1.0**, and add the **WindowDelta** library product to your macOS target.
+
+In a Swift package, set `platforms: [.macOS(.v15)]` or higher and add this dependency to `Package.swift`:
+
+```swift
+.package(url: "https://github.com/luizsdev/WindowDelta.git", from: "0.1.0")
+```
+
+Add the library to the target that uses it:
+
+```swift
+.product(name: "WindowDelta", package: "WindowDelta")
+```
+
+Then use `import WindowDelta`. See [the Swift example](#use-the-swift-module) below.
 
 ## Try it without screen access
 
-Install Xcode Command Line Tools and Blood 0.0.23. Check that both `swiftc` and `blood` are on your PATH.
+With Xcode or Swift Command Line Tools installed:
 
 ```sh
 git clone https://github.com/luizsdev/WindowDelta.git
 cd WindowDelta
-./build.sh
-.build/windowdelta demo
+swift run windowdelta demo
 ```
 
 The demo compares two in-memory images. Expect one 10 × 12 region at (61, 7). It also checks that a transient change and a change outside the requested area are filtered out.
@@ -25,11 +42,11 @@ The demo compares two in-memory images. Expect one 10 × 12 region at (61, 7). I
 Grant your terminal Screen Recording access in macOS Privacy & Security. Keep the window visible, on one display, and the same size throughout the test.
 
 ```sh
-.build/windowdelta list
+swift run windowdelta list
 # Replace 123 with a listed window ID and set the intended click coordinates.
-.build/windowdelta watch 123 310 600
+swift run windowdelta watch 123 310 600
 # Limit the search to a rectangle and check an expected line of text.
-.build/windowdelta watch 123 310 600 80 770 1100 520 "Saved successfully"
+swift run windowdelta watch 123 310 600 80 770 1100 520 "Saved successfully"
 ```
 
 Coordinates are **pixels from the top left of the window**. The list shows sizes in points. On a 2× display, multiply point coordinates by two. Arguments after the click are left, top, width, height and expected text.
@@ -41,12 +58,6 @@ When prompted, perform the action within two seconds. The CLI captures two basel
 - `textConfirmed` appears when a text check was requested. A successful run exits with zero even when this value is false. Inspect the JSON before deciding what to do.
 
 ## Use the Swift module
-
-For a local Swift tool, build WindowDelta, then compile your client with the same toolchain. Keep the library next to the executable.
-
-```sh
-swiftc -I .build -L .build -lWindowDelta -Xlinker -rpath -Xlinker @executable_path client.swift -o .build/client
-```
 
 Example for an app that already owns BGRA buffers, with no screen permission required by the comparison itself:
 
@@ -76,12 +87,18 @@ A changed region alone cannot establish that an action succeeded. A matching mes
 
 ## Development
 
+Run `swift run -c release windowdelta demo` to check the packaged kernel. For a standalone module, dynamic library and CLI outside SwiftPM, run `./build.sh` and keep `.build/standalone/libWindowDelta.dylib` next to `.build/standalone/windowdelta`.
+
+Only contributors changing the SIMD kernel need [Blood 0.0.23](https://github.com/anomalyco/blood/releases/tag/v0.0.23) and Python 3. The XCFramework contains a macOS arm64 static archive, C header and module map. To regenerate it on Apple Silicon using the default Blood installation:
+
 ```sh
 (cd Kernel && blood test && blood check && blood lint)
-./build.sh
-.build/windowdelta demo
+./rebuild-kernel.sh
+swift run --scratch-path .build/kernel-check windowdelta demo
 ```
+
+Commit the updated `Vendor/` directory with any kernel changes. The consumer build never runs the regeneration script.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). See the [Blood license](Vendor/Blood/LICENSE) and [third-party notices](Vendor/Blood/THIRD-PARTY-NOTICES.md) for the bundled kernel.

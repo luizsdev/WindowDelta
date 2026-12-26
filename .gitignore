@@ -3,3 +3,4 @@
 .DS_Store
 *.dylib
 *.a
+!Vendor/CWindowDelta.xcframework/macos-arm64/libCWindowDelta.a
