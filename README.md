@@ -81,3 +81,7 @@ A changed region alone cannot establish that an action succeeded. A matching mes
 ./build.sh
 .build/windowdelta demo
 ```
+
+## License
+
+[MIT](LICENSE)
