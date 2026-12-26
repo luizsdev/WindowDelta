@@ -2,8 +2,9 @@ import AppKit
 import ScreenCaptureKit
 import WindowDelta
 
-func emit(_ report: Report, confirmed: Bool? = nil) throws {
+func emit(_ report: Report, backend: Backend, confirmed: Bool? = nil) throws {
   struct Result: Encodable {
+    let backend: String
     let report: Report
     let candidateCount: Int
     let textConfirmed: Bool?
@@ -13,7 +14,9 @@ func emit(_ report: Report, confirmed: Bool? = nil) throws {
   print(
     String(
       decoding: try encoder.encode(
-        Result(report: report, candidateCount: report.candidates.count, textConfirmed: confirmed)),
+        Result(
+          backend: backend.active.rawValue, report: report, candidateCount: report.candidates.count,
+          textConfirmed: confirmed)),
       as: UTF8.self))
 }
 
@@ -40,7 +43,7 @@ func demo() throws {
       expectedArea: CGRect(x: 0, y: 0, width: 20, height: 20)
     ).candidates.isEmpty
   else { throw VisionError.kernel }
-  try emit(report)
+  try emit(report, backend: engine.backend)
 }
 
 let usage = """
@@ -98,9 +101,11 @@ let usage = """
     before: before, after: after, click: CGPoint(x: x, y: y), earlier: early, settled: final,
     expectedArea: area)
   if let area {
-    try emit(report, confirmed: confirms(a[8], in: area, report: report, final: final))
+    try emit(
+      report, backend: c.engine.backend,
+      confirmed: confirms(a[8], in: area, report: report, final: final))
   } else {
-    try emit(report)
+    try emit(report, backend: c.engine.backend)
   }
 }
 do { try await run() } catch {

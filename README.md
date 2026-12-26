@@ -5,16 +5,16 @@ Find what changed in one macOS window after a UI action. WindowDelta returns pix
 Use it to test a Save button, locate an updated counter, or choose a smaller crop for a vision model. The caller performs the action. WindowDelta never clicks, types, or retries it.
 
 **Experimental · Apple Silicon · macOS 14+**
-Swift 6.0 or later. **No Blood installation required.** The default product runs native Swift SIMD. The optional WindowDeltaBlood product requires macOS 15+ on Apple Silicon. [Read the comparison](BENCHMARK.md).
+Swift 6.0 or later. **No Blood installation required.** The default WindowDelta product automatically selects Blood SIMD on macOS 15+ Apple Silicon when available, with a native Swift SIMD fallback on macOS 14 or when loading fails. [Read the comparison](BENCHMARK.md).
 
 ## Install with Swift Package Manager
 
-In Xcode, choose **File → Add Package Dependencies**, enter `https://github.com/luizsdev/WindowDelta.git`, select version **0.2.0**, and add the **WindowDelta** library product to your macOS target.
+In Xcode, choose **File → Add Package Dependencies**, enter `https://github.com/luizsdev/WindowDelta.git`, select version **0.2.1**, and add the **WindowDelta** library product to your macOS target.
 
 In a Swift package, set `platforms: [.macOS(.v14)]` or higher and add this dependency to `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/luizsdev/WindowDelta.git", exact: "0.2.0")
+.package(url: "https://github.com/luizsdev/WindowDelta.git", exact: "0.2.1")
 ```
 
 Add the library to the target that uses it:
@@ -96,23 +96,35 @@ For frequent calls, retain an engine for each crop size. Use integer pixel coord
 
 Engine, Plane, Region and Report are Sendable. Calls sharing one engine serialize access to scratch storage. A full-display crop includes any overlays already in those pixels. Use isolated Capture only if appropriate. Capture accepts windows intersecting a display and requests BGRA sample buffers. Recreate it after window size or scale changes.
 
-## Optional Blood backend
+## Automatic backend selection
 
-The default `.automatic` resolves to `.swift` for consistent macOS 14 behavior. The WindowDelta product has no binary dependency. The Git checkout still includes the optional archive. For an Apple Silicon app targeting macOS 15 or later, add both products to your target:
-
-```swift
-.product(name: "WindowDelta", package: "WindowDelta"),
-.product(name: "WindowDeltaBlood", package: "WindowDelta")
-```
+Use **only the WindowDelta product** for a single application targeting macOS 14 and later. The default initializer already selects automatically.
 
 ```swift
 import WindowDelta
-import WindowDeltaBlood
 
-let engine = try Engine(width: 1920, height: 1080, scale: 1, backend: .blood)
+let engine = try Engine(width: 1920, height: 1080, scale: 1, backend: .automatic)
+print(engine.backend.active.rawValue) // "blood" or "swift"
 ```
 
-The adapter brackets synchronous calls with Blood thread entry and exit. No pointer escapes the call. The native product avoids this runtime entirely. See [the benchmark](BENCHMARK.md) for the measured tradeoff.
+| Environment | Automatic behavior |
+| --- | --- |
+| macOS 14 | Swift SIMD. The Blood loader is never entered. |
+| macOS 15+ on Apple Silicon, usable kernel | Blood SIMD after a small mask self-test. |
+| Missing, blocked, incompatible or failed kernel | Swift SIMD. |
+| Recoverable kernel error during comparison | Recompute the same diff in Swift and stay on Swift for this backend value. |
+
+Pass `backend: .swift` to avoid loading Blood. Check `engine.backend.active` after analysis to detect a fallback. The CLI also reports `backend` in JSON. The automatic loader caches discovery for the process lifetime. Restart after replacing a missing library. It cannot recover from native crashes. Invalid frames and other unrelated errors still propagate.
+
+### Packaging a Mac app
+
+SwiftPM copies the prebuilt kernel as a resource. Keep the generated `WindowDelta_WindowDelta.bundle` with command-line executables. The standalone build uses `libWindowDeltaKernel.dylib` next to its executable. Bundled resource and standalone copies must match the shipped digest. The main executable has no mandatory link to the macOS 15 library.
+
+For a custom app bundle or hardened runtime, embed `Sources/Resources/libWindowDeltaKernel.dylib` from the pinned checkout in `Contents/Frameworks/` and sign it with the app team before signing the outer bundle. This location takes precedence and relies on the app's signing policy. Keep library validation enabled. Check the active backend in the finished app. Preserve the bundled [license notices](Vendor/Blood). A manual linker using SwiftPM object files should include the generated resource accessor when present.
+
+The separate `WindowDeltaBlood` product remains available for existing macOS 15+ clients that explicitly link the static kernel and request `.blood`. This mode propagates kernel errors. Do not add it to a macOS 14 target. Both Blood adapters bracket calls with thread entry and exit.
+
+See [the benchmark](BENCHMARK.md) for the measured tradeoff.
 
 ## Interpreting visual evidence
 
@@ -131,9 +143,9 @@ A changed region alone cannot establish that an action succeeded. A matching mes
 
 ## Development
 
-Run `swift run -c release windowdelta demo` to check the packaged kernel. For a standalone module, dynamic library and CLI outside SwiftPM, run `./build.sh` and keep `.build/standalone/libWindowDelta.dylib` next to `.build/standalone/windowdelta`.
+Run `swift run -c release windowdelta demo` to check the packaged kernel. For a standalone module, dynamic library and CLI outside SwiftPM, run `./build.sh` and keep both generated dylibs next to `.build/standalone/windowdelta` for acceleration.
 
-Only contributors changing the Blood SIMD kernel need [Blood 0.0.23](https://github.com/anomalyco/blood/releases/tag/v0.0.23) and Python 3. The XCFramework contains a macOS arm64 static archive, C header and module map. To regenerate it on Apple Silicon using the default Blood installation:
+Only contributors changing the Blood SIMD kernel need [Blood 0.0.23](https://github.com/anomalyco/blood/releases/tag/v0.0.23) and Python 3. The rebuild script produces a dynamic kernel, its digest and a static XCFramework for explicit linking. To regenerate it on Apple Silicon using the default Blood installation:
 
 ```sh
 (cd Kernel && blood test && blood check && blood lint)
@@ -141,7 +153,7 @@ Only contributors changing the Blood SIMD kernel need [Blood 0.0.23](https://git
 ./benchmark.sh
 ```
 
-Commit the updated `Vendor/` directory with any kernel changes. The consumer build never runs the regeneration script.
+Commit the updated `Vendor/`, `Sources/Resources/` and `Sources/KernelDigest.swift` with any kernel changes. The consumer build never runs the regeneration script.
 
 ## License
 

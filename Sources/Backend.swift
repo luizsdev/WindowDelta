@@ -3,7 +3,13 @@ import Foundation
 public struct Backend: Sendable {
   package typealias Diff = @Sendable ([UInt8], [UInt8], Int, UInt8, inout [UInt64]) throws -> Int
   package let diff: Diff
-  package init(_ diff: @escaping Diff) { self.diff = diff }
+  public enum Kind: String, Sendable { case swift, blood }
+  private let current: @Sendable () -> Kind
+  public var active: Kind { current() }
+  package init(current: @escaping @Sendable () -> Kind = { .swift }, _ diff: @escaping Diff) {
+    self.current = current
+    self.diff = diff
+  }
   public static let swift = Backend { a, b, w, t, out in
     try a.withUnsafeBytes { p in
       try b.withUnsafeBytes { q in
@@ -40,5 +46,12 @@ public struct Backend: Sendable {
       }
     }
   }
-  public static let automatic = Backend.swift
+  public static var automatic: Backend {
+    #if arch(arm64)
+      if #available(macOS 15, *) {
+        return selecting(supported: true, load: { DynamicKernel.shared })
+      }
+    #endif
+    return .swift
+  }
 }

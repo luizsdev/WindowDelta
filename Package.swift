@@ -10,7 +10,9 @@ let package = Package(
     .executable(name: "windowdelta", targets: ["WindowDeltaCLI"]),
   ],
   targets: [
-    .target(name: "WindowDelta", path: "Sources"),
+    .target(
+      name: "WindowDelta", path: "Sources",
+      resources: [.copy("Resources/libWindowDeltaKernel.dylib")]),
     .binaryTarget(name: "CWindowDelta", path: "Vendor/CWindowDelta.xcframework"),
     .target(
       name: "WindowDeltaBlood", dependencies: ["WindowDelta", "CWindowDelta"], path: "Blood"),

@@ -12,6 +12,7 @@ mkdir -p "$slice/Headers" Vendor/Blood
 (
   cd Kernel
   blood build vision --emit staticlib --emit-header "../$slice/Headers/kernel.h" -o "../$slice/libCWindowDelta.a"
+  blood build vision --emit cdylib -o ../Sources/Resources/libWindowDeltaKernel.dylib
 )
 echo 'module CWindowDelta { header "kernel.h" export * }' > "$slice/Headers/module.modulemap"
 python3 - "$root" <<'PY'
@@ -30,6 +31,8 @@ info = {
 }
 (root / "Info.plist").write_bytes(plistlib.dumps(info))
 PY
+digest=$(shasum -a 256 Sources/Resources/libWindowDeltaKernel.dylib | cut -d ' ' -f 1)
+printf 'let kernelDigest = "%s"\n' "$digest" > Sources/KernelDigest.swift
 for notice in LICENSE THIRD-PARTY-NOTICES.md UNICODE-LICENSE.txt; do
   cp "${BLOOD_HOME:-$HOME/.blood}/default/$notice" Vendor/Blood/
 done

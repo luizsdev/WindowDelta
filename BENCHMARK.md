@@ -4,6 +4,8 @@ Run `./benchmark.sh` on Apple Silicon with macOS 15 or later and Swift 6. No Blo
 
 The benchmark runs the same row-major algorithm with two implementations. Both compare absolute differences in 16-byte blocks, apply the same inclusive threshold and emit the same packed offset and bitmask. Swift handles partial blocks with a scalar tail. Both use the same grouping, temporal logic and report code. Each measurement alternates backend order and discards five warm-up rounds before recording 100 runs per backend. The harness verifies masks against a scalar reference for nine row widths and four thresholds, then checks equality of masks and reports for the timed inputs.
 
+As of 0.2.1, validation also compares automatic dynamic loading with the scalar reference, simulates platform exclusion and missing code, injects a recoverable kernel error and checks concurrent use. The timing loop still compares the explicit Swift and static Blood backends. The following 0.2.0 results exclude dynamic loading and startup.
+
 ## Results on one M4 Pro, Swift 6.4, optimized build
 
 Median analysis time in milliseconds. Sparse frames change a 160 × 24 rectangle. Dense frames change every pixel. Temporal analysis uses one changed pair plus two unchanged motion comparisons. Timings include backend invocation, including Blood thread entry and exit. Luminance planes are already in memory. Capture, conversion, frame waits, OCR and UI latency are excluded.

@@ -37,6 +37,21 @@ func validate() throws {
     TextMatch.exact.matches(" Saved ", "SAVED\n")
       && !TextMatch.exact.matches("Saved", "Saved successfully")
       && TextMatch.contains.matches("Saved", "Saved successfully"), "text matching")
+  let legacy = Backend.selecting(supported: false) { fatalError("unexpected load") }
+  require(legacy.active == .swift, "unsupported platform")
+  require(Backend.selecting(supported: true) { nil }.active == .swift, "missing library")
+  let failing = Backend.selecting(supported: true) {
+    { _, _, _, _, out in
+      out[0] = 999
+      throw VisionError.kernel
+    }
+  }
+  require(failing.active == .blood, "test loader")
+  var buffer = [UInt64](repeating: 0, count: 1)
+  let n = try failing.diff([0, 0], [39, 40], 2, 40, &buffer)
+  require(n == 1 && buffer == [2] && failing.active == .swift, "same-call fallback")
+  let auto = Backend.automatic
+  require(auto.active == .blood, "bundled dynamic kernel")
   for w in [1, 7, 15, 16, 17, 31, 32, 71, 153] {
     let a = (0..<(w * 43)).map { UInt8(truncatingIfNeeded: $0 * 37) }
     let b = (0..<a.count).map { UInt8(truncatingIfNeeded: $0 * 11 + 40) }
@@ -52,7 +67,7 @@ func validate() throws {
           if mask != 0 { expected.append((UInt64(i) << 16) | mask) }
         }
       }
-      for backend in [Backend.swift, .blood] {
+      for backend in [Backend.swift, .blood, auto] {
         var scratch = [UInt64](repeating: 0, count: a.count)
         let count = try backend.diff(a, b, w, threshold, &scratch)
         require(scratch.prefix(count).elementsEqual(expected), "mask parity")
@@ -88,11 +103,13 @@ func validate() throws {
   require(
     try e.analyze(before: before, after: toggle, click: point, earlier: noise).summary
       == .inconclusive, "motion overflow")
-  let shared = try Engine(w, h, 1, backend: .blood)
+  require(auto.active == .blood, "unexpected silent fallback")
+  let shared = try Engine(w, h, 1)
   DispatchQueue.concurrentPerform(iterations: 32) { _ in
     let report = try? shared.analyze(before: before, after: toggle, click: .zero)
     require(report?.candidates.count == 1, "concurrent analysis")
   }
+  require(shared.backend.active == .blood, "concurrent dynamic backend")
 }
 
 @available(macOS 15, *)
