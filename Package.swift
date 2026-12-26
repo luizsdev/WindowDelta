@@ -2,16 +2,19 @@
 import PackageDescription
 
 let package = Package(
-    name: "WindowDelta",
-    platforms: [.macOS(.v15)],
-    products: [
-        .library(name: "WindowDelta", targets: ["WindowDelta"]),
-        .executable(name: "windowdelta", targets: ["WindowDeltaCLI"]),
-    ],
-    targets: [
-        .binaryTarget(name: "CWindowDelta", path: "Vendor/CWindowDelta.xcframework"),
-        .target(name: "WindowDelta", dependencies: ["CWindowDelta"], path: "Sources"),
-        .executableTarget(name: "WindowDeltaCLI", dependencies: ["WindowDelta"], path: "Examples"),
-    ],
-    swiftLanguageModes: [.v5]
+  name: "WindowDelta",
+  platforms: [.macOS(.v14)],
+  products: [
+    .library(name: "WindowDelta", targets: ["WindowDelta"]),
+    .library(name: "WindowDeltaBlood", targets: ["WindowDeltaBlood"]),
+    .executable(name: "windowdelta", targets: ["WindowDeltaCLI"]),
+  ],
+  targets: [
+    .target(name: "WindowDelta", path: "Sources"),
+    .binaryTarget(name: "CWindowDelta", path: "Vendor/CWindowDelta.xcframework"),
+    .target(
+      name: "WindowDeltaBlood", dependencies: ["WindowDelta", "CWindowDelta"], path: "Blood"),
+    .executableTarget(name: "WindowDeltaCLI", dependencies: ["WindowDelta"], path: "Examples"),
+  ],
+  swiftLanguageModes: [.v6]
 )

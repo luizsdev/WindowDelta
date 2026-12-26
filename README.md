@@ -4,17 +4,17 @@ Find what changed in one macOS window after a UI action. WindowDelta returns pix
 
 Use it to test a Save button, locate an updated counter, or choose a smaller crop for a vision model. The caller performs the action. WindowDelta never clicks, types, or retries it.
 
-**Experimental · Apple Silicon · macOS 15+**
-Swift 6.0 or later. **No Blood installation required.** Swift Package Manager builds the Swift sources and links the bundled static Apple Silicon kernel. Intel Macs and iOS are unsupported.
+**Experimental · Apple Silicon · macOS 14+**
+Swift 6.0 or later. **No Blood installation required.** The default product runs native Swift SIMD. The optional WindowDeltaBlood product requires macOS 15+ on Apple Silicon. [Read the comparison](BENCHMARK.md).
 
 ## Install with Swift Package Manager
 
-In Xcode, choose **File → Add Package Dependencies**, enter `https://github.com/luizsdev/WindowDelta.git`, select version **0.1.0**, and add the **WindowDelta** library product to your macOS target.
+In Xcode, choose **File → Add Package Dependencies**, enter `https://github.com/luizsdev/WindowDelta.git`, select version **0.2.0**, and add the **WindowDelta** library product to your macOS target.
 
-In a Swift package, set `platforms: [.macOS(.v15)]` or higher and add this dependency to `Package.swift`:
+In a Swift package, set `platforms: [.macOS(.v14)]` or higher and add this dependency to `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/luizsdev/WindowDelta.git", from: "0.1.0")
+.package(url: "https://github.com/luizsdev/WindowDelta.git", exact: "0.2.0")
 ```
 
 Add the library to the target that uses it:
@@ -77,24 +77,68 @@ func changedRegions(old: [UInt8], new: [UInt8]) throws -> [CGRect] {
 
 Use `plane(_:stride:)` for padded rows. Reuse one engine per serial stream. For a live Mac window, create `let capture = try await Capture(id: windowID)`, get frames with `try await capture.frame()` and compare with `capture.engine`. Pass `earlier:` and `settled:` to filter motion. Call `try confirms("Saved successfully", in: area, report: report, final: settled)` for an optional local Apple Vision check. Use the same final frame for both operations.
 
+## Reuse an existing capture stream
+
+If your app already has a BGRA CVPixelBuffer, use it directly. No second stream or display-sized BGRA copy is needed.
+
+```swift
+import CoreVideo
+import Foundation
+import WindowDelta
+
+func snapshot(_ frame: CVPixelBuffer, windowInPixels: CGRect, scale: Int) throws -> Plane {
+    let engine = try Engine(width: Int(windowInPixels.width), height: Int(windowInPixels.height), scale: scale)
+    return try engine.plane(frame, crop: windowInPixels)
+}
+```
+
+For frequent calls, retain an engine for each crop size. Use integer pixel coordinates within the source. The engine width and height must match the crop. Convert click and expected area coordinates to the crop's local origin. For a borrowed raw buffer, call `engine.plane(bgra: bytes, stride: rowBytes, crop: rect)` and validate the visible width yourself when rows have padding. The method reads synchronously. Only the output luma plane is allocated for the crop. The CVPixelBuffer overload locks and unlocks the source for reading. Do not mutate the buffer during conversion.
+
+Engine, Plane, Region and Report are Sendable. Calls sharing one engine serialize access to scratch storage. A full-display crop includes any overlays already in those pixels. Use isolated Capture only if appropriate. Capture accepts windows intersecting a display and requests BGRA sample buffers. Recreate it after window size or scale changes.
+
+## Optional Blood backend
+
+The default `.automatic` resolves to `.swift` for consistent macOS 14 behavior. The WindowDelta product has no binary dependency. The Git checkout still includes the optional archive. For an Apple Silicon app targeting macOS 15 or later, add both products to your target:
+
+```swift
+.product(name: "WindowDelta", package: "WindowDelta"),
+.product(name: "WindowDeltaBlood", package: "WindowDelta")
+```
+
+```swift
+import WindowDelta
+import WindowDeltaBlood
+
+let engine = try Engine(width: 1920, height: 1080, scale: 1, backend: .blood)
+```
+
+The adapter brackets synchronous calls with Blood thread entry and exit. No pointer escapes the call. The native product avoids this runtime entirely. See [the benchmark](BENCHMARK.md) for the measured tradeoff.
+
+## Interpreting visual evidence
+
+- Check `report.summary` first. For `.regions`, inspect `report.candidates`. A fragmented baseline-to-final diff returns `.wholeWindowChanged` without individual boxes. This is a coarse overflow signal. Excessive temporal fragmentation returns `.inconclusive`. Neither confirms an action.
+- A dense horizontal band around the click can be a hover, even across a wide row. Pass `control: .toggle` only for a known small toggle. Set `pointerLeft: true` only after observing the pointer leave.
+- OCR defaults to normalized full-line matching. Opt in to `matching: .contains` for substrings. Both trim, fold case and collapse whitespace. Substrings can mislead, for example “saved” in “not saved”. Use exact matches for consequential actions.
+- For existing 0.1 clients, the default backend has changed. Luminance uses unbiased vImage rounding, which can shift threshold-edge differences by one level.
+
 ## What the result means
 
-ScreenCaptureKit isolates the target window. Accelerate converts BGRA to luminance. Blood SIMD emits sparse masks, and Swift groups adjacent changes and filters unstable regions. OCR checks English and Brazilian Portuguese for a matching line that overlaps a changed region.
+ScreenCaptureKit isolates the target window. Accelerate converts BGRA to luminance. The selected SIMD backend emits sparse masks, and Swift groups adjacent changes and filters unstable regions. OCR checks English and Brazilian Portuguese for a matching line that overlaps a changed region.
 
-In a small local experiment with TextEdit and a Safari test page, a macOS banner produced zero candidate regions in the isolated windows. An in-page reminder still produced candidates. Checking the expected text rejected the reminder and accepted the confirmation in the same location. These observations cover those examples only.
+In a small 0.1 prototype experiment with TextEdit and a Safari test page, a macOS banner produced zero candidate regions in the isolated windows. An in-page reminder still produced candidates. Checking the expected text rejected the reminder and accepted the confirmation in the same location. These observations cover those examples only.
 
-A changed region alone cannot establish that an action succeeded. A matching message that was already present can mislead OCR. Separate sheets, menus and popovers may be outside the captured window. Tiny, low-contrast and equal-luminance color changes can be missed. Extremely fragmented frames can throw an error. Treat errors and ambiguous results as inconclusive, especially before repeating an action with side effects.
+A changed region alone cannot establish that an action succeeded. A matching message that was already present can mislead OCR. Separate sheets, menus and popovers may be outside the captured window. Tiny, low-contrast and equal-luminance color changes can be missed. Fragmented scenes can lose region-level detail. Treat errors and ambiguous results as inconclusive, especially before repeating an action with side effects.
 
 ## Development
 
 Run `swift run -c release windowdelta demo` to check the packaged kernel. For a standalone module, dynamic library and CLI outside SwiftPM, run `./build.sh` and keep `.build/standalone/libWindowDelta.dylib` next to `.build/standalone/windowdelta`.
 
-Only contributors changing the SIMD kernel need [Blood 0.0.23](https://github.com/anomalyco/blood/releases/tag/v0.0.23) and Python 3. The XCFramework contains a macOS arm64 static archive, C header and module map. To regenerate it on Apple Silicon using the default Blood installation:
+Only contributors changing the Blood SIMD kernel need [Blood 0.0.23](https://github.com/anomalyco/blood/releases/tag/v0.0.23) and Python 3. The XCFramework contains a macOS arm64 static archive, C header and module map. To regenerate it on Apple Silicon using the default Blood installation:
 
 ```sh
 (cd Kernel && blood test && blood check && blood lint)
 ./rebuild-kernel.sh
-swift run --scratch-path .build/kernel-check windowdelta demo
+./benchmark.sh
 ```
 
 Commit the updated `Vendor/` directory with any kernel changes. The consumer build never runs the regeneration script.
